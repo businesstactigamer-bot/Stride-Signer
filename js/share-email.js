@@ -45,6 +45,10 @@ class StrideShareManager {
    * Attempts to auto-sync the generated PDF directly to the laptop Brightree folder via server API
    */
   async saveToServer(filename, blob) {
+    // Only attempt local Brightree server sync when served by local server.py on port 8080
+    if (typeof window === 'undefined' || window.location.port !== '8080') {
+      return false;
+    }
     try {
       const pdfBase64 = await this.blobToBase64(blob);
       const res = await fetch('/api/save-pdf', {
@@ -71,8 +75,7 @@ class StrideShareManager {
       throw new Error('Web Share API is not supported in this browser.');
     }
 
-    // Convert blobs to File objects if needed
-    const fileObjects = files.map(f => {
+    const fileObjects = files.map((f) => {
       if (f instanceof File) return f;
       return new File([f.blob || f], f.filename || 'document.pdf', {
         type: 'application/pdf',
@@ -94,16 +97,22 @@ class StrideShareManager {
   /**
    * Generates a mailto: draft link for email clients
    */
-  createMailtoUrl(recipientEmail, patientName, date, docTitles, filename = '', ccEmail = '') {
+  createMailtoUrl(recipientEmail, patientName, date, docTitles, filename = '', ccEmail = '', extraMeta = {}) {
     const subject = encodeURIComponent(`Signed Stride Mobility Documents - ${patientName} (${date})`);
-    
+
     let body = `Hello,\n\n`;
     if (filename) {
-      body += `📎 [ATTACHMENT NOTICE]: Please attach '${filename}' from your phone's Downloads/Files folder before sending.\n\n`;
+      body += `[ATTACHMENT NOTICE]: Please attach '${filename}' from your Downloads/Files folder before sending.\n\n`;
     }
     body += `Completed and signed Stride Mobility documents for patient ${patientName}.\n\n`;
     body += `PATIENT DETAILS:\n`;
     body += `- Patient Name: ${patientName}\n`;
+    if (extraMeta && extraMeta.patientAddress) {
+      body += `- Patient Address: ${extraMeta.patientAddress}\n`;
+    }
+    if (extraMeta && extraMeta.strideOfficeAddress) {
+      body += `- Stride Office: ${extraMeta.strideOfficeAddress}\n`;
+    }
     body += `- Date Signed: ${date}\n\n`;
     body += `DOCUMENTS COMPLETED:\n`;
     docTitles.forEach((t, i) => {
@@ -113,7 +122,7 @@ class StrideShareManager {
     body += `Generated via Stride Sign Mobile ATP App.`;
 
     const encodedBody = encodeURIComponent(body);
-    let mailto = `mailto:${encodeURIComponent(recipientEmail)}?subject=${subject}&body=${encodedBody}`;
+    let mailto = `mailto:${encodeURIComponent(recipientEmail || '')}?subject=${subject}&body=${encodedBody}`;
     if (ccEmail) {
       mailto += `&cc=${encodeURIComponent(ccEmail)}`;
     }

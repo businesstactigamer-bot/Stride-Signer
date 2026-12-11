@@ -1,0 +1,13 @@
+# Local server intake output
+brightree_incoming/
+
+# Temporary test outputs and Python caches
+test_output/
+sample_signed_output/
+__pycache__/
+*.pyc
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
