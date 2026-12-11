@@ -1,26 +1,20 @@
 /**
  * Stride Mobility - Mobile ATP Signature Web App Controller
- * Streamlined, single-screen checkbox-based intake & document signing engine.
+ * Streamlined single-screen intake, address entry, office presets, and PDF signing engine.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Application State
-  const state = {
-    atp: {
-      name: '',
-      email: '',
-      ccEmail: ''
-    },
-    selectedDocs: new Set(['release_repairs']), // Default: Release Form Repairs checked
-    patientName: '',
-    date: getTodayFormatted(),
-    signerType: 'patient', // 'patient' | 'representative'
-    repName: '',
-    repAuthority: 'Power of Attorney (POA)',
-    releasingOrg: '',
-    roiExpiration: '1 Year from Date of Signature',
-    payorName: 'United Medicare',
-    generatedResult: null
+  const DEFAULT_STRIDE_OFFICE = {
+    id: 'huron_default',
+    label: 'Huron Office (Default)',
+    name: 'Stride Mobility Group LLC',
+    street: '2455 Sawmill Parkway',
+    city: 'Huron',
+    state: 'OH',
+    zip: '44839',
+    phone: '419-616-6017',
+    fax: '419-754-2692',
+    privacyContact: 'Stride Mobility Privacy Officer'
   };
 
   // Helper: Today's date MM/DD/YYYY
@@ -32,25 +26,79 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${mm}/${dd}/${yyyy}`;
   }
 
-  // DOM Elements
+  // Application State
+  const state = {
+    atp: {
+      name: '',
+      role: 'OT/L, ATP',
+      email: '',
+      ccEmail: ''
+    },
+    selectedDocs: new Set(['roi']),
+    patientName: '',
+    date: getTodayFormatted(),
+    patientAddress: {
+      street: '',
+      city: '',
+      state: 'OH',
+      zip: ''
+    },
+    patientPhone: '',
+    strideOffice: Object.assign({}, DEFAULT_STRIDE_OFFICE),
+    stridePresets: [Object.assign({}, DEFAULT_STRIDE_OFFICE)],
+    signerType: 'patient', // 'patient' | 'representative'
+    repName: '',
+    repAuthority: 'Power of Attorney (POA)',
+    releasingOrg: 'Primary Care Physician / Medical Records',
+    roiExpiration: '1 Year from Date of Signature',
+    payorName: 'United Medicare',
+    generatedResult: null
+  };
+
+  // DOM Elements - Header & ATP Modal
   const atpDisplayEmail = document.getElementById('atpDisplayEmail');
   const atpEditBtn = document.getElementById('atpEditBtn');
   const atpModal = document.getElementById('atpModal');
   const atpNameInput = document.getElementById('atpNameInput');
+  const atpRoleInput = document.getElementById('atpRoleInput');
   const atpEmailInput = document.getElementById('atpEmailInput');
   const atpCcInput = document.getElementById('atpCcInput');
   const saveAtpBtn = document.getElementById('saveAtpBtn');
   const closeAtpModalBtn = document.getElementById('closeAtpModalBtn');
+  const cancelAtpModalBtn = document.getElementById('cancelAtpModalBtn');
 
-  // Patient inputs
+  // DOM Elements - Patient Details & Address
   const patientNameInput = document.getElementById('patientNameInput');
   const dateInput = document.getElementById('dateInput');
+  const patientStreetInput = document.getElementById('patientStreetInput');
+  const patientCityInput = document.getElementById('patientCityInput');
+  const patientStateInput = document.getElementById('patientStateInput');
+  const patientZipInput = document.getElementById('patientZipInput');
+  const patientPhoneInput = document.getElementById('patientPhoneInput');
+  const payorNameInput = document.getElementById('payorNameInput');
   const releasingOrgInput = document.getElementById('releasingOrgInput');
   const signerTypeRepToggle = document.getElementById('signerTypeRepToggle');
   const repFieldsGroup = document.getElementById('repFieldsGroup');
   const repNameInput = document.getElementById('repNameInput');
   const repAuthorityInput = document.getElementById('repAuthorityInput');
   const sigLabel = document.getElementById('sigLabel');
+
+  // DOM Elements - Stride Office Address
+  const strideOfficeSummary = document.getElementById('strideOfficeSummary');
+  const toggleStrideOfficeBtn = document.getElementById('toggleStrideOfficeBtn');
+  const strideOfficeFields = document.getElementById('strideOfficeFields');
+  const strideOfficePresetSelect = document.getElementById('strideOfficePresetSelect');
+  const deleteStridePresetBtn = document.getElementById('deleteStridePresetBtn');
+  const strideOfficeNameInput = document.getElementById('strideOfficeNameInput');
+  const strideStreetInput = document.getElementById('strideStreetInput');
+  const strideCityInput = document.getElementById('strideCityInput');
+  const strideStateInput = document.getElementById('strideStateInput');
+  const strideZipInput = document.getElementById('strideZipInput');
+  const stridePhoneInput = document.getElementById('stridePhoneInput');
+  const strideFaxInput = document.getElementById('strideFaxInput');
+  const stridePrivacyContactInput = document.getElementById('stridePrivacyContactInput');
+  const saveStrideOfficeBtn = document.getElementById('saveStrideOfficeBtn');
+  const saveStridePresetBtn = document.getElementById('saveStridePresetBtn');
 
   // Document checkboxes
   const docCheckboxesContainer = document.getElementById('docCheckboxesContainer');
@@ -105,17 +153,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const downloadedFilenameTag = document.getElementById('downloadedFilenameTag');
   const openMailDraftBtn = document.getElementById('openMailDraftBtn');
   const closeAttachmentModalBtn = document.getElementById('closeAttachmentModalBtn');
+  const closeAttachmentFooterBtn = document.getElementById('closeAttachmentFooterBtn');
   const serverSyncStatus = document.getElementById('serverSyncStatus');
 
   // PDF Preview modal
   const pdfViewModal = document.getElementById('pdfViewModal');
   const pdfViewFrame = document.getElementById('pdfViewFrame');
-
-  // Offline Indicator & Hardware Storage elements
-  const offlinePill = document.getElementById('offlinePill');
-  const offlineText = document.getElementById('offlineText');
-  const verifyOfflineBtn = document.getElementById('verifyOfflineBtn');
-  const settingsOfflineBadge = document.getElementById('settingsOfflineBadge');
+  const closePdfViewModalBtn = document.getElementById('closePdfViewModalBtn');
+  const closePdfViewFooterBtn = document.getElementById('closePdfViewFooterBtn');
 
   // Initialize Engines
   const SignatureEngine = window.StrideSignaturePad || window.SignaturePad;
@@ -137,11 +182,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const parsed = JSON.parse(stored);
         state.atp = Object.assign(state.atp, parsed);
         atpNameInput.value = state.atp.name || '';
+        atpRoleInput.value = state.atp.role || 'OT/L, ATP';
         atpEmailInput.value = state.atp.email || '';
         atpCcInput.value = state.atp.ccEmail || '';
-        atpDisplayEmail.textContent = state.atp.email || 'Set Email';
+        atpDisplayEmail.textContent = state.atp.email || 'Set ATP Email';
       } else {
-        atpDisplayEmail.textContent = 'Set Email';
+        atpRoleInput.value = state.atp.role;
+        atpDisplayEmail.textContent = 'Set ATP Email';
       }
     } catch (e) {
       console.warn('Could not read ATP profile from localStorage:', e);
@@ -155,80 +202,278 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     state.atp.name = atpNameInput.value.trim();
+    state.atp.role = atpRoleInput.value.trim() || 'OT/L, ATP';
     state.atp.email = email;
     state.atp.ccEmail = atpCcInput.value.trim();
+    state.generatedResult = null;
 
     try {
       localStorage.setItem('stride_atp_profile', JSON.stringify(state.atp));
       atpDisplayEmail.textContent = state.atp.email;
       closeModal(atpModal);
-      showToast('ATP profile saved! Email remembered on this phone.', 'success');
+      showToast('ATP profile saved on this device.', 'success');
     } catch (e) {
-      showToast('Could not save profile to phone storage', 'error');
+      showToast('Could not save profile to device storage', 'error');
     }
   }
 
   atpEditBtn.addEventListener('click', () => openModal(atpModal));
   closeAtpModalBtn.addEventListener('click', () => closeModal(atpModal));
+  cancelAtpModalBtn.addEventListener('click', () => closeModal(atpModal));
   saveAtpBtn.addEventListener('click', saveAtpProfile);
 
-  // 2. Render Document Checkboxes
+  // 1b. Stride Office Address & Saved Location Presets
+  function formatOfficeSummary(office) {
+    const csz = [office.city, [office.state, office.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const addr = [office.street, csz].filter(Boolean).join(', ');
+    const parts = [office.name || 'Stride Mobility Group', addr, office.phone].filter(Boolean);
+    return parts.join(' · ');
+  }
+
+  function syncStrideInputsFromState() {
+    strideOfficeNameInput.value = state.strideOffice.name || '';
+    strideStreetInput.value = state.strideOffice.street || '';
+    strideCityInput.value = state.strideOffice.city || '';
+    strideStateInput.value = state.strideOffice.state || '';
+    strideZipInput.value = state.strideOffice.zip || '';
+    stridePhoneInput.value = state.strideOffice.phone || '';
+    strideFaxInput.value = state.strideOffice.fax || '';
+    stridePrivacyContactInput.value = state.strideOffice.privacyContact || '';
+    strideOfficeSummary.textContent = formatOfficeSummary(state.strideOffice);
+  }
+
+  function renderStridePresets() {
+    strideOfficePresetSelect.innerHTML = '';
+    state.stridePresets.forEach((preset) => {
+      const opt = document.createElement('option');
+      opt.value = preset.id;
+      opt.textContent = preset.label || `${preset.city || 'Custom'} Office`;
+      strideOfficePresetSelect.appendChild(opt);
+    });
+
+    const customOpt = document.createElement('option');
+    customOpt.value = '__custom__';
+    customOpt.textContent = 'Custom Address (Unsaved)';
+    strideOfficePresetSelect.appendChild(customOpt);
+
+    const match = state.stridePresets.find((p) => p.id === state.strideOffice.id);
+    if (match) {
+      strideOfficePresetSelect.value = match.id;
+      deleteStridePresetBtn.classList.toggle('hidden', match.id === DEFAULT_STRIDE_OFFICE.id);
+    } else {
+      strideOfficePresetSelect.value = '__custom__';
+      deleteStridePresetBtn.classList.add('hidden');
+    }
+  }
+
+  function loadStrideOffice() {
+    try {
+      const storedPresets = localStorage.getItem('stride_office_presets');
+      if (storedPresets) {
+        const parsed = JSON.parse(storedPresets);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const hasDefault = parsed.some((p) => p.id === DEFAULT_STRIDE_OFFICE.id);
+          state.stridePresets = hasDefault
+            ? parsed
+            : [Object.assign({}, DEFAULT_STRIDE_OFFICE), ...parsed];
+        }
+      }
+      const storedDefault = localStorage.getItem('stride_office_default');
+      if (storedDefault) {
+        state.strideOffice = Object.assign({}, DEFAULT_STRIDE_OFFICE, JSON.parse(storedDefault));
+      }
+    } catch (e) {
+      console.warn('Could not load saved Stride office:', e);
+    }
+    syncStrideInputsFromState();
+    renderStridePresets();
+  }
+
+  function persistStridePresets() {
+    try {
+      localStorage.setItem('stride_office_presets', JSON.stringify(state.stridePresets));
+    } catch (e) {
+      console.warn('Could not save Stride office presets:', e);
+    }
+  }
+
+  function saveStrideOfficeAsDefault() {
+    try {
+      localStorage.setItem('stride_office_default', JSON.stringify(state.strideOffice));
+      showToast('Default Stride office address saved on this device.', 'success');
+    } catch (e) {
+      showToast('Could not save office address to device storage', 'error');
+    }
+  }
+
+  function onStrideFieldInput() {
+    state.strideOffice = {
+      id: '__custom__',
+      label: 'Custom Address',
+      name: strideOfficeNameInput.value.trim(),
+      street: strideStreetInput.value.trim(),
+      city: strideCityInput.value.trim(),
+      state: strideStateInput.value.trim().toUpperCase(),
+      zip: strideZipInput.value.trim(),
+      phone: stridePhoneInput.value.trim(),
+      fax: strideFaxInput.value.trim(),
+      privacyContact: stridePrivacyContactInput.value.trim()
+    };
+    strideOfficeSummary.textContent = formatOfficeSummary(state.strideOffice);
+    strideOfficePresetSelect.value = '__custom__';
+    deleteStridePresetBtn.classList.add('hidden');
+    state.generatedResult = null;
+  }
+
+  toggleStrideOfficeBtn.addEventListener('click', () => {
+    const isHidden = strideOfficeFields.classList.toggle('hidden');
+    toggleStrideOfficeBtn.textContent = isHidden ? 'Edit Address' : 'Done';
+    toggleStrideOfficeBtn.setAttribute('aria-expanded', String(!isHidden));
+  });
+
+  strideOfficePresetSelect.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val === '__custom__') {
+      deleteStridePresetBtn.classList.add('hidden');
+      return;
+    }
+    const found = state.stridePresets.find((p) => p.id === val);
+    if (found) {
+      state.strideOffice = Object.assign({}, found);
+      syncStrideInputsFromState();
+      deleteStridePresetBtn.classList.toggle('hidden', found.id === DEFAULT_STRIDE_OFFICE.id);
+      state.generatedResult = null;
+      showToast(`Switched Stride office to ${found.label}`, 'info');
+    }
+  });
+
+  [
+    strideOfficeNameInput,
+    strideStreetInput,
+    strideCityInput,
+    strideStateInput,
+    strideZipInput,
+    stridePhoneInput,
+    strideFaxInput,
+    stridePrivacyContactInput
+  ].forEach((el) => {
+    el.addEventListener('input', onStrideFieldInput);
+  });
+
+  saveStrideOfficeBtn.addEventListener('click', () => {
+    saveStrideOfficeAsDefault();
+  });
+
+  saveStridePresetBtn.addEventListener('click', () => {
+    const suggested = state.strideOffice.city
+      ? `${state.strideOffice.city} Office`
+      : 'Stride Branch Office';
+    const label = window.prompt('Enter a name for this Stride location preset:', suggested);
+    if (!label || !label.trim()) return;
+
+    const cleanLabel = label.trim();
+    const id = 'office_' + cleanLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_' + Date.now().toString(36);
+    const newPreset = Object.assign({}, state.strideOffice, { id, label: cleanLabel });
+
+    state.stridePresets.push(newPreset);
+    state.strideOffice = Object.assign({}, newPreset);
+    persistStridePresets();
+    saveStrideOfficeAsDefault();
+    renderStridePresets();
+    showToast(`Saved location preset "${cleanLabel}".`, 'success');
+  });
+
+  deleteStridePresetBtn.addEventListener('click', () => {
+    const currentId = strideOfficePresetSelect.value;
+    if (!currentId || currentId === DEFAULT_STRIDE_OFFICE.id || currentId === '__custom__') return;
+    state.stridePresets = state.stridePresets.filter((p) => p.id !== currentId);
+    state.strideOffice = Object.assign({}, DEFAULT_STRIDE_OFFICE);
+    persistStridePresets();
+    syncStrideInputsFromState();
+    renderStridePresets();
+    state.generatedResult = null;
+    showToast('Removed saved location preset.', 'info');
+  });
+
+  // 2. Render Categorized Document Checkboxes
   function renderDocCheckboxes() {
     docCheckboxesContainer.innerHTML = '';
-    
+
+    const categories = [];
     window.STRIDE_TEMPLATES.forEach((doc) => {
-      const isChecked = state.selectedDocs.has(doc.id);
-      
-      const item = document.createElement('label');
-      item.className = `doc-checkbox-item ${isChecked ? 'checked' : ''}`;
-      
-      const chk = document.createElement('input');
-      chk.type = 'checkbox';
-      chk.value = doc.id;
-      chk.checked = isChecked;
+      const cat = doc.category || 'Documents';
+      if (!categories.includes(cat)) categories.push(cat);
+    });
 
-      chk.addEventListener('change', (e) => {
-        if (e.target.checked) {
-          state.selectedDocs.add(doc.id);
-          item.classList.add('checked');
-        } else {
-          state.selectedDocs.delete(doc.id);
-          item.classList.remove('checked');
-        }
-        state.generatedResult = null; // Invalidate cache
-        updateSelectedCount();
+    categories.forEach((category) => {
+      const groupBlock = document.createElement('div');
+      groupBlock.className = 'doc-group-block';
+
+      const heading = document.createElement('div');
+      heading.className = 'doc-group-heading';
+      heading.textContent = category;
+      groupBlock.appendChild(heading);
+
+      const grid = document.createElement('div');
+      grid.className = 'docs-checkbox-grid';
+
+      window.STRIDE_TEMPLATES.filter((d) => (d.category || 'Documents') === category).forEach((doc) => {
+        const isChecked = state.selectedDocs.has(doc.id);
+
+        const item = document.createElement('label');
+        item.className = `doc-checkbox-item ${isChecked ? 'checked' : ''}`;
+
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.value = doc.id;
+        chk.checked = isChecked;
+
+        chk.addEventListener('change', (e) => {
+          if (e.target.checked) {
+            state.selectedDocs.add(doc.id);
+            item.classList.add('checked');
+          } else {
+            state.selectedDocs.delete(doc.id);
+            item.classList.remove('checked');
+          }
+          state.generatedResult = null;
+          updateSelectedCount();
+        });
+
+        const info = document.createElement('div');
+        info.className = 'doc-checkbox-info';
+
+        const title = document.createElement('span');
+        title.className = 'doc-checkbox-title';
+        title.textContent = doc.shortTitle || doc.title;
+
+        const meta = document.createElement('span');
+        meta.className = 'doc-checkbox-meta';
+        meta.textContent = doc.badge || '';
+
+        info.appendChild(title);
+        info.appendChild(meta);
+
+        const rowPreviewBtn = document.createElement('button');
+        rowPreviewBtn.type = 'button';
+        rowPreviewBtn.className = 'doc-row-preview-btn';
+        rowPreviewBtn.title = `Preview ${doc.shortTitle || doc.title}`;
+        rowPreviewBtn.textContent = 'View';
+        rowPreviewBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openDocPreview([doc.id]);
+        });
+
+        item.appendChild(chk);
+        item.appendChild(info);
+        item.appendChild(rowPreviewBtn);
+
+        grid.appendChild(item);
       });
 
-      const info = document.createElement('div');
-      info.className = 'doc-checkbox-info';
-
-      const title = document.createElement('span');
-      title.className = 'doc-checkbox-title';
-      title.textContent = doc.shortTitle || doc.title;
-
-      const badge = document.createElement('span');
-      badge.className = 'doc-checkbox-badge';
-      badge.textContent = doc.badge ? `${doc.icon || '📄'} ${doc.badge}` : (doc.icon || '📄');
-
-      info.appendChild(title);
-      info.appendChild(badge);
-
-      const rowPreviewBtn = document.createElement('button');
-      rowPreviewBtn.type = 'button';
-      rowPreviewBtn.className = 'doc-row-preview-btn';
-      rowPreviewBtn.title = `Preview ${doc.shortTitle || doc.title}`;
-      rowPreviewBtn.innerHTML = '👁️';
-      rowPreviewBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openDocPreview([doc.id]);
-      });
-
-      item.appendChild(chk);
-      item.appendChild(info);
-      item.appendChild(rowPreviewBtn);
-
-      docCheckboxesContainer.appendChild(item);
+      groupBlock.appendChild(grid);
+      docCheckboxesContainer.appendChild(groupBlock);
     });
 
     updateSelectedCount();
@@ -236,25 +481,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function updateSelectedCount() {
     const count = state.selectedDocs.size;
-    docSelectedCountBadge.textContent = `${count} Selected`;
+    docSelectedCountBadge.textContent = `${count} selected`;
+    docSelectedCountBadge.classList.toggle('is-empty', count === 0);
+
     if (previewDocsBtn) {
       if (count === 0) {
-        previewDocsBtn.textContent = '👁️ Preview Document';
+        previewDocsBtn.textContent = 'Preview';
         previewDocsBtn.style.opacity = '0.5';
       } else if (count === 1) {
-        previewDocsBtn.textContent = '👁️ Preview Document';
+        previewDocsBtn.textContent = 'Preview (1)';
         previewDocsBtn.style.opacity = '1';
       } else {
-        previewDocsBtn.textContent = `👁️ Preview (${count})`;
+        previewDocsBtn.textContent = `Preview (${count})`;
         previewDocsBtn.style.opacity = '1';
       }
-    }
-    if (count === 0) {
-      docSelectedCountBadge.style.background = 'rgba(239, 68, 68, 0.15)';
-      docSelectedCountBadge.style.color = '#ef4444';
-    } else {
-      docSelectedCountBadge.style.background = 'rgba(229, 37, 52, 0.15)';
-      docSelectedCountBadge.style.color = 'var(--stride-red)';
     }
   }
 
@@ -263,7 +503,7 @@ document.addEventListener('DOMContentLoaded', () => {
     previewDocsBtn.addEventListener('click', () => {
       const selected = Array.from(state.selectedDocs);
       if (selected.length === 0) {
-        showToast('Please check at least one document to preview', 'info');
+        showToast('Please select at least one document to preview', 'info');
         return;
       }
       openDocPreview(selected);
@@ -271,7 +511,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function openDocPreview(docIds, initialIndex = 0) {
-    reviewDocsList = docIds.map(id => window.STRIDE_TEMPLATES.find(t => t.id === id)).filter(Boolean);
+    reviewDocsList = docIds.map((id) => window.STRIDE_TEMPLATES.find((t) => t.id === id)).filter(Boolean);
     if (reviewDocsList.length === 0) return;
 
     currentDocIdx = Math.max(0, Math.min(initialIndex, reviewDocsList.length - 1));
@@ -294,7 +534,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.className = `doc-tab-btn ${idx === currentDocIdx ? 'active' : ''}`;
-      tab.textContent = `${doc.icon || '📄'} ${doc.shortTitle || doc.title}`;
+      tab.textContent = doc.shortTitle || doc.title;
       tab.addEventListener('click', () => {
         currentDocIdx = idx;
         currentPageIdx = 0;
@@ -309,8 +549,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const doc = reviewDocsList[currentDocIdx];
     if (!doc) return;
 
-    // Title & Patient Info
-    previewDocTitle.innerHTML = `<span>${doc.icon || '📄'}</span> ${doc.title}`;
+    previewDocTitle.textContent = doc.title;
     if (state.patientName) {
       previewPatientChip.textContent = `Patient: ${state.patientName} (${state.date})`;
     } else {
@@ -320,7 +559,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const pages = doc.previewPages || [];
     const totalPages = pages.length;
 
-    // Multi-page controls (e.g. Stride Rep has 2 pages)
     if (totalPages > 1) {
       docPageBar.classList.remove('hidden');
       pageIndicator.textContent = `Page ${currentPageIdx + 1} of ${totalPages}`;
@@ -332,7 +570,6 @@ document.addEventListener('DOMContentLoaded', () => {
       docPageBar.classList.add('hidden');
     }
 
-    // Load High-Res WebP Preview
     const pageKey = pages[currentPageIdx] || `${doc.embeddedKey}_page_1`;
     let imgSrc = '';
     if (window.STRIDE_PREVIEWS_DATA && window.STRIDE_PREVIEWS_DATA[pageKey]) {
@@ -343,20 +580,17 @@ document.addEventListener('DOMContentLoaded', () => {
     previewDocImg.src = imgSrc;
     docViewport.scrollTo({ top: 0, behavior: 'smooth' });
 
-    // Footer Next/Prev doc buttons
     prevDocBtn.disabled = currentDocIdx === 0;
     nextDocBtn.disabled = currentDocIdx === reviewDocsList.length - 1;
     prevDocBtn.style.opacity = currentDocIdx === 0 ? '0.4' : '1';
     nextDocBtn.style.opacity = currentDocIdx === reviewDocsList.length - 1 ? '0.4' : '1';
 
-    // Highlight active tab
     const tabs = docTabsBar.querySelectorAll('.doc-tab-btn');
     tabs.forEach((t, i) => {
       t.classList.toggle('active', i === currentDocIdx);
     });
   }
 
-  // Page switching events
   prevPageBtn.addEventListener('click', () => {
     if (currentPageIdx > 0) {
       currentPageIdx--;
@@ -372,7 +606,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Doc switching events
   prevDocBtn.addEventListener('click', () => {
     if (currentDocIdx > 0) {
       currentDocIdx--;
@@ -403,7 +636,7 @@ document.addEventListener('DOMContentLoaded', () => {
     closeModal(docPreviewModal);
   });
 
-  // 3. Patient & Representative Input Handlers
+  // 3. Patient, Address & Representative Input Handlers
   patientNameInput.addEventListener('input', (e) => {
     state.patientName = e.target.value.trim();
     state.generatedResult = null;
@@ -411,6 +644,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
   dateInput.addEventListener('input', (e) => {
     state.date = e.target.value.trim();
+    state.generatedResult = null;
+  });
+
+  patientStreetInput.addEventListener('input', (e) => {
+    state.patientAddress.street = e.target.value.trim();
+    state.generatedResult = null;
+  });
+
+  patientCityInput.addEventListener('input', (e) => {
+    state.patientAddress.city = e.target.value.trim();
+    state.generatedResult = null;
+  });
+
+  patientStateInput.addEventListener('input', (e) => {
+    state.patientAddress.state = e.target.value.trim().toUpperCase();
+    state.generatedResult = null;
+  });
+
+  patientZipInput.addEventListener('input', (e) => {
+    state.patientAddress.zip = e.target.value.trim();
+    state.generatedResult = null;
+  });
+
+  patientPhoneInput.addEventListener('input', (e) => {
+    state.patientPhone = e.target.value.trim();
+    state.generatedResult = null;
+  });
+
+  payorNameInput.addEventListener('input', (e) => {
+    state.payorName = e.target.value.trim();
     state.generatedResult = null;
   });
 
@@ -469,9 +732,8 @@ document.addEventListener('DOMContentLoaded', () => {
     sigPad.setStrokes(fsSigPad.getStrokes());
     fsSigModal.classList.remove('active');
     state.generatedResult = null;
-    showToast('Signature approved! Ready to export.', 'success');
+    showToast('Signature approved. Ready to export.', 'success');
 
-    // Smooth scroll down to the export action buttons
     const actionsBar = document.querySelector('.actions-bar');
     if (actionsBar) {
       actionsBar.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -507,7 +769,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return false;
     }
     if (state.selectedDocs.size === 0) {
-      showToast('Please check at least one document', 'error');
+      showToast('Please select at least one document', 'error');
       return false;
     }
     if (sigPad.isEmpty()) {
@@ -539,13 +801,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const sessionData = {
         patientName: state.patientName,
         date: state.date,
+        patientAddress: Object.assign({}, state.patientAddress),
+        patientPhone: state.patientPhone,
+        strideOffice: Object.assign({}, state.strideOffice),
         signerType: state.signerType,
         repName: state.repName,
         repAuthority: state.repAuthority,
         releasingOrg: state.releasingOrg,
         roiExpiration: state.roiExpiration,
-        payorName: state.payorName,
-        atpName: state.atp.name
+        payorName: state.payorName || 'United Medicare',
+        atpName: state.atp.name,
+        atpRole: state.atp.role,
+        atpEmail: state.atp.email
       };
 
       const result = await pdfGenerator.generateAllSelected(selectedIds, sessionData, signaturePng);
@@ -553,9 +820,9 @@ document.addEventListener('DOMContentLoaded', () => {
       viewPdfBtn.classList.remove('hidden');
 
       // Attempt background auto-sync to laptop brightree folder if server is reachable
-      shareManager.saveToServer(result.packageDoc.filename, result.packageDoc.blob).then(saved => {
+      shareManager.saveToServer(result.packageDoc.filename, result.packageDoc.blob).then((saved) => {
         if (saved && serverSyncStatus) {
-          serverSyncStatus.textContent = '📁 Synced to laptop brightree_incoming folder!';
+          serverSyncStatus.textContent = 'Synced to laptop brightree_incoming folder.';
         }
       });
 
@@ -574,11 +841,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const result = await generateDocuments();
     if (!result) return;
 
-    const docTitles = result.individualDocs.map(d => d.title);
-    const filesToShare = [result.packageDoc];
+    const docTitles = result.individualDocs.map((d) => d.title);
 
     // Attempt Native Mobile File Sharing (Works on HTTPS / iOS Safari / Secure PWA)
-    let sharedViaNative = false;
     if (shareManager.hasNativeShare && navigator.canShare) {
       try {
         const fileObj = new File([result.packageDoc.blob], result.packageDoc.filename, {
@@ -592,12 +857,11 @@ document.addEventListener('DOMContentLoaded', () => {
             text: `Attached are the completed signed Stride Mobility documents for ${state.patientName} (${state.date}).`,
             files: [fileObj]
           });
-          sharedViaNative = true;
-          showToast('Shared successfully with attachment!', 'success');
+          showToast('Shared successfully with attachment.', 'success');
           return;
         }
       } catch (err) {
-        if (err.name === 'AbortError') return; // User simply closed share sheet
+        if (err.name === 'AbortError') return;
         console.warn('Native share error, falling back:', err);
       }
     }
@@ -605,13 +869,17 @@ document.addEventListener('DOMContentLoaded', () => {
     // Fallback: Download file locally and show the clear 1-tap attachment helper modal
     shareManager.downloadBlob(result.packageDoc.blob, result.packageDoc.filename);
 
+    const patientAddrText = pdfGenerator.formatFullAddress(state.patientAddress);
+    const strideAddrText = pdfGenerator.formatFullAddress(state.strideOffice);
+
     pendingMailtoUrl = shareManager.createMailtoUrl(
       state.atp.email,
       state.patientName,
       state.date,
       docTitles,
       result.packageDoc.filename,
-      state.atp.ccEmail
+      state.atp.ccEmail,
+      { patientAddress: patientAddrText, strideOfficeAddress: strideAddrText }
     );
 
     downloadedFilenameTag.textContent = result.packageDoc.filename;
@@ -626,6 +894,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   closeAttachmentModalBtn.addEventListener('click', () => closeModal(attachmentModal));
+  closeAttachmentFooterBtn.addEventListener('click', () => closeModal(attachmentModal));
 
   // 8. Download PDF Button
   downloadBtn.addEventListener('click', async () => {
@@ -633,7 +902,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!result) return;
 
     shareManager.downloadBlob(result.packageDoc.blob, result.packageDoc.filename);
-    showToast(`Downloaded ${result.packageDoc.filename}!`, 'success');
+    showToast(`Downloaded ${result.packageDoc.filename}`, 'success');
   });
 
   // 9. View Stamped PDF
@@ -646,29 +915,37 @@ document.addEventListener('DOMContentLoaded', () => {
     openModal(pdfViewModal);
   });
 
-  document.getElementById('closePdfViewModalBtn').addEventListener('click', () => {
-    closeModal(pdfViewModal);
-  });
+  closePdfViewModalBtn.addEventListener('click', () => closeModal(pdfViewModal));
+  closePdfViewFooterBtn.addEventListener('click', () => closeModal(pdfViewModal));
 
-  // 10. Next Patient Reset
+  // 10. Next Patient Reset (Clears patient info & signature; preserves ATP & Stride Office)
   newPatientBtn.addEventListener('click', () => {
-    if (state.patientName || !sigPad.isEmpty()) {
-      if (!confirm('Start new patient? Unsaved signature will be cleared.')) return;
+    if (state.patientName || state.patientAddress.street || !sigPad.isEmpty()) {
+      if (!confirm('Start next patient? Unsaved patient info and signature will be cleared.')) return;
     }
 
     patientNameInput.value = '';
     state.patientName = '';
+    patientStreetInput.value = '';
+    patientCityInput.value = '';
+    patientStateInput.value = 'OH';
+    patientZipInput.value = '';
+    patientPhoneInput.value = '';
+    state.patientAddress = { street: '', city: '', state: 'OH', zip: '' };
+    state.patientPhone = '';
+
+    payorNameInput.value = 'United Medicare';
+    state.payorName = 'United Medicare';
+
     sigPad.clear();
     state.date = getTodayFormatted();
     dateInput.value = state.date;
-    
-    // Reset Releasing Org / Vendor
+
     if (releasingOrgInput) {
-      releasingOrgInput.value = '';
-      state.releasingOrg = '';
+      releasingOrgInput.value = 'Primary Care Physician / Medical Records';
+      state.releasingOrg = 'Primary Care Physician / Medical Records';
     }
 
-    // Reset signer type
     signerTypeRepToggle.checked = false;
     state.signerType = 'patient';
     repFieldsGroup.classList.add('hidden');
@@ -676,14 +953,13 @@ document.addEventListener('DOMContentLoaded', () => {
     state.repName = '';
     sigLabel.textContent = 'Sign Below (Patient)';
 
-    // Reset doc selection to Release Form Repairs
-    state.selectedDocs = new Set(['release_repairs']);
+    state.selectedDocs = new Set(['roi']);
     renderDocCheckboxes();
 
     viewPdfBtn.classList.add('hidden');
     state.generatedResult = null;
 
-    showToast('Ready for next patient!', 'info');
+    showToast('Ready for next patient. Stride office address kept.', 'info');
   });
 
   // 11. Theme Toggle
@@ -709,9 +985,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const container = document.getElementById('toastContainer');
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
-    let icon = 'ℹ️';
-    if (type === 'success') icon = '✅';
-    if (type === 'error') icon = '⚠️';
+    let icon = 'ℹ';
+    if (type === 'success') icon = '✓';
+    if (type === 'error') icon = '!';
     toast.innerHTML = `<span>${icon}</span><span>${message}</span>`;
     container.appendChild(toast);
     setTimeout(() => {
@@ -721,93 +997,26 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 3500);
   }
 
-  // Register PWA Service Worker for 100% Offline Standalone Support
+  // Register PWA Service Worker for Offline Standalone Support
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js')
-        .then((reg) => {
-          console.log('[Stride Sign] Offline Service Worker active:', reg.scope);
-          if (reg.installing) {
-            setOfflineStatus('caching');
-          } else if (reg.active) {
-            setOfflineStatus('ready');
-          }
-          reg.addEventListener('updatefound', () => {
-            const newWorker = reg.installing;
-            if (newWorker) {
-              newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'installed') {
-                  setOfflineStatus('ready');
-                }
-              });
-            }
-          });
-        })
+        .then((reg) => console.log('[Stride Sign] Offline Service Worker active:', reg.scope))
         .catch((err) => console.warn('[Stride Sign] Service Worker error:', err));
-    });
-
-    navigator.serviceWorker.addEventListener('message', (event) => {
-      if (!event.data) return;
-      if (event.data.type === 'STRIDE_OFFLINE_READY') {
-        setOfflineStatus('ready');
-      } else if (event.data.type === 'CACHE_VERIFICATION_RESULT') {
-        if (event.data.allReady) {
-          setOfflineStatus('ready');
-          if (settingsOfflineBadge) settingsOfflineBadge.textContent = '100% Saved';
-          showToast(`✓ Phone Storage Verified: ${event.data.cached} assets safely stored locally!`, 'success');
-        } else {
-          showToast(`Stored ${event.data.cached}/${event.data.total} assets on device.`, 'info');
-        }
-      }
-    });
-  }
-
-  function setOfflineStatus(status) {
-    if (!offlinePill) return;
-    if (status === 'ready') {
-      offlinePill.classList.remove('caching');
-      if (offlineText) offlineText.textContent = 'Offline Ready';
-      if (settingsOfflineBadge) {
-        settingsOfflineBadge.textContent = 'Ready (Device Storage)';
-        settingsOfflineBadge.style.color = '#34d399';
-      }
-    } else if (status === 'caching') {
-      offlinePill.classList.add('caching');
-      if (offlineText) offlineText.textContent = 'Saving...';
-      if (settingsOfflineBadge) {
-        settingsOfflineBadge.textContent = 'Downloading...';
-        settingsOfflineBadge.style.color = '#fbbf24';
-      }
-    }
-  }
-
-  if (offlinePill) {
-    offlinePill.addEventListener('click', () => {
-      showToast('📱 100% Offline Ready: All forms and signatures work with zero cell reception or even if links expire.', 'success');
-    });
-  }
-
-  if (verifyOfflineBtn) {
-    verifyOfflineBtn.addEventListener('click', () => {
-      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-        showToast('Verifying local phone storage cache...', 'info');
-        navigator.serviceWorker.controller.postMessage({ type: 'VERIFY_CACHE' });
-      } else {
-        showToast('Service Worker active. App is saved in browser cache.', 'success');
-      }
     });
   }
 
   window.addEventListener('offline', () => {
-    showToast('Offline Mode: Signing & PDF generation continue working locally!', 'info');
+    showToast('Offline Mode: Signing and PDF generation continue working locally.', 'info');
   });
 
   window.addEventListener('online', () => {
-    showToast('Back Online: Ready to email & share packages.', 'success');
+    showToast('Back Online: Ready to email and share packages.', 'success');
   });
 
   // Initial Boot
   loadAtpProfile();
+  loadStrideOffice();
   renderDocCheckboxes();
 
   if (!state.atp.email && !window.location.search.includes('autotest=true')) {
@@ -816,20 +1025,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Diagnostic Test Mode (?autotest=true)
   if (window.location.search.includes('autotest=true')) {
-    console.log('[AUTOTEST] Running automated test for single-screen checkbox workflow...');
+    console.log('[AUTOTEST] Running automated test for address & signature workflow...');
     state.atp.email = 'tsanders@stridemobility.com';
     state.atp.name = 'Tim Sanders, ATP';
+    state.atp.role = 'OT/L, ATP';
     atpDisplayEmail.textContent = state.atp.email;
+
     patientNameInput.value = 'Jonathon Doe';
     state.patientName = 'Jonathon Doe';
-    
+    patientStreetInput.value = '742 Maplewood Ave, Suite 104';
+    patientCityInput.value = 'Sandusky';
+    patientStateInput.value = 'OH';
+    patientZipInput.value = '44870';
+    patientPhoneInput.value = '419-555-0192';
+    state.patientAddress = {
+      street: '742 Maplewood Ave, Suite 104',
+      city: 'Sandusky',
+      state: 'OH',
+      zip: '44870'
+    };
+    state.patientPhone = '419-555-0192';
+
     if (releasingOrgInput) {
       releasingOrgInput.value = 'Buckeye Mobility & Rehab Specialists (Ohio)';
       state.releasingOrg = 'Buckeye Mobility & Rehab Specialists (Ohio)';
     }
 
-    // Select Release Form Repairs + E1161 + CareSource Medicaid + Rep Medicaid
-    state.selectedDocs = new Set(['release_repairs', 'abn_e1161', 'caresource_medicaid', 'rep_medicaid']);
+    state.selectedDocs = new Set([
+      'roi',
+      'caresource_marketplace',
+      'caresource_medicaid',
+      'caresource_mycare',
+      'rep_medicaid',
+      'medical_mutual',
+      'abn_k0007'
+    ]);
     renderDocCheckboxes();
 
     sigPad.setStrokes([
